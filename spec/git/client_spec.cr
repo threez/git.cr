@@ -700,10 +700,13 @@ SEPARATE_GIT_BARE_REPO = spec_tmp("crystal-git-separate-bare") + ".git"
 describe "Git::Client.clone — separate git_dir", tags: "integration" do
   pending_msg = "git not available" unless git_available?
 
-  before_all do
+  # The pull and force-push examples mutate the bare repo, so every example
+  # gets a fresh copy to stay independent of execution order.
+  before_each do
     next unless git_available?
     ensure_fixture_repo
-    run_git(SPEC_TMP, "clone", "--bare", FIXTURE_BARE_REPO, SEPARATE_GIT_BARE_REPO) unless Dir.exists?(SEPARATE_GIT_BARE_REPO)
+    FileUtils.rm_rf(SEPARATE_GIT_BARE_REPO)
+    run_git(SPEC_TMP, "clone", "--bare", FIXTURE_BARE_REPO, SEPARATE_GIT_BARE_REPO)
   end
 
   it "clones with git_dir: writes a gitfile and places objects in the separate dir" do
