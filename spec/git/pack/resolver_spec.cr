@@ -93,8 +93,8 @@ describe Git::Pack::Resolver do
     Dir.mkdir_p(dir)
     path = File.join(dir, "test.pack")
 
-    blobs = [{"a\n".to_slice}, {"b\n".to_slice}].map do |(d)|
-      {Git::Pack::Delta.git_sha1(Git::Pack::ObjectType::Blob, d), Git::Pack::ObjectType::Blob, d}
+    blobs = ["a\n".to_slice, "b\n".to_slice].map do |data|
+      {Git::Pack::Delta.git_sha1(Git::Pack::ObjectType::Blob, data), Git::Pack::ObjectType::Blob, data}
     end
     write_spec_pack(path, blobs)
 
