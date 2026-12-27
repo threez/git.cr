@@ -116,6 +116,11 @@ module Git
       head[SYMREF_PREFIX.size..]
     end
 
+    # Returns the name of the current branch, or nil in detached HEAD state.
+    def current_branch? : String?
+      @git_dir.read(@git_dir.join(HEAD_FILE)).strip.lchop?(SYMREF_PREFIX)
+    end
+
     # Returns the tip commit `Object::Id` for *branch*.
     # Checks loose refs first (`refs/heads/<branch>`), then falls back to `packed-refs`.
     # Raises `RepositoryError` if the branch does not exist.

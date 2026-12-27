@@ -200,4 +200,125 @@ describe "Git::Client regressions", tags: "integration" do
     Git.pull(clone)
     File.read(File.join(clone, "a.txt")).should eq("b\n")
   end
+
+  it "updates a submodule that is pinned to an older commit (detached HEAD)" do
+    sub = File.join(root, "sub")
+    parent = File.join(root, "parent")
+    clone = File.join(root, "clone")
+    init_source(sub)
+    oids = %w(one two three).map do |version|
+      File.write(File.join(sub, "version"), version)
+      commit_all(sub, version)
+    end
+    init_source(parent)
+    add_gitlink(parent, "sub", "../sub", oids[0])
+    Git.clone("file://#{parent}", clone)
+    File.read(File.join(clone, "sub", "version")).should eq("one")
+
+    File.write(File.join(sub, "version"), "four")
+    oids << commit_all(sub, "four")
+    {oids[1] => "two", oids[3] => "four"}.each do |oid, version|
+      git(parent, "update-index", "--cacheinfo", "160000,#{oid},sub")
+      git(parent, "commit", "-m", "Pin #{version}")
+      Git.pull(clone)
+      File.read(File.join(clone, "sub", "version")).should eq(version)
+    end
+  end
+
+  it "clones a submodule on pull when the clone skipped it" do
+    sub = File.join(root, "sub")
+    parent = File.join(root, "parent")
+    clone = File.join(root, "clone")
+    init_source(sub)
+    File.write(File.join(sub, "version"), "one")
+    first = commit_all(sub, "one")
+    File.write(File.join(sub, "version"), "two")
+    second = commit_all(sub, "two")
+    init_source(parent)
+    add_gitlink(parent, "sub", "../sub", first)
+    Git.clone("file://#{parent}", clone, submodules: false)
+
+    git(parent, "update-index", "--cacheinfo", "160000,#{second},sub")
+    git(parent, "commit", "-m", "Pin two")
+    Git.pull(clone)
+    File.read(File.join(clone, "sub", "version")).should eq("two")
+  end
+
+  it "leaves the working tree and HEAD alone when pulling another branch" do
+    src = File.join(root, "src")
+    clone = File.join(root, "clone")
+    init_source(src)
+    File.write(File.join(src, "a.txt"), "a\n")
+    old = commit_all(src, "one")
+    git(src, "branch", "other")
+    Git.clone("file://#{src}", clone)
+
+    git(src, "checkout", "other")
+    File.write(File.join(src, "a.txt"), "other\n")
+    new = commit_all(src, "two")
+    repo = Git.pull(clone, branch: "other")
+
+    repo.branch_tip("other").to_hex.should eq(new)
+    repo.read_head_oid.to_hex.should eq(old)
+    File.read(File.join(clone, "a.txt")).should eq("a\n")
+    File.read(File.join(clone, ".git", "logs", "HEAD")).should_not contain(new)
+  end
+
+  it "does not store a pack when there is nothing to pull" do
+    src = File.join(root, "src")
+    clone = File.join(root, "clone")
+    init_source(src)
+    File.write(File.join(src, "a.txt"), "a\n")
+    commit_all(src, "one")
+    Git.clone("file://#{src}", clone)
+    packs = Dir.children(File.join(clone, ".git", "objects", "pack")).sort!
+    Git.pull(clone)
+    Dir.children(File.join(clone, ".git", "objects", "pack")).sort!.should eq(packs)
+  end
+
+  it "records only refs whose objects were fetched, so git can use the clone" do
+    src = File.join(root, "src")
+    clone = File.join(root, "clone")
+    init_source(src)
+    File.write(File.join(src, "a.txt"), "a\n")
+    commit_all(src, "one")
+    git(src, "-c", "tag.gpgSign=false", "tag", "-a", "v1", "-m", "v1")
+    git(src, "checkout", "-b", "unrelated")
+    File.write(File.join(src, "b.txt"), "b\n")
+    commit_all(src, "two")
+    git(src, "checkout", "main")
+    Git.clone("file://#{src}", clone)
+
+    git(clone, "fsck")
+    git(clone, "rev-parse", "v1^{commit}").should eq(git(src, "rev-parse", "main"))
+    git(clone, "fetch")
+    git(clone, "rev-parse", "origin/unrelated").should eq(git(src, "rev-parse", "unrelated"))
+  end
+
+  it "can be retried after a failed clone" do
+    src = File.join(root, "src")
+    init_source(src)
+    File.write(File.join(src, "a.txt"), "a\n")
+    commit_all(src, "one")
+    existing = File.join(root, "existing")
+    Dir.mkdir(existing)
+    File.write(File.join(existing, "mine.txt"), "keep\n")
+
+    [File.join(root, "fresh"), existing].each do |dir|
+      expect_raises(Git::TransportError, /does not appear to be a git repository/) do
+        Git.clone("file://#{root}/missing", dir)
+      end
+      expect_raises(Git::Error, /not found on remote/) { Git.clone("file://#{src}", dir, branch: "nope") }
+    end
+    Dir.exists?(File.join(root, "fresh")).should be_false
+    Dir.children(existing).should eq(["mine.txt"])
+
+    git_dir = File.join(root, "gitdir")
+    expect_raises(Git::Error) do
+      Git::Client.clone("file://#{src}", Git.safe_fs(existing), branch: "nope", git_dir: Git.fs(git_dir))
+    end
+    Dir.exists?(git_dir).should be_false
+    Git.clone("file://#{src}", existing)
+    File.read(File.join(existing, "a.txt")).should eq("a\n")
+  end
 end

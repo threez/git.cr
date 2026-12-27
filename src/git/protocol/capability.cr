@@ -5,6 +5,7 @@ module Git
     AGENT         = "crystal-git/0.1.0"
     SIDE_BAND_64K = "side-band-64k"
     OFS_DELTA     = "ofs-delta"
+    INCLUDE_TAG   = "include-tag"
 
     def initialize(@caps : Hash(String, String?))
     end
@@ -60,6 +61,7 @@ module Git
       parts = [] of String
       parts << SIDE_BAND_64K if side_band_64k?
       parts << OFS_DELTA if ofs_delta?
+      parts << INCLUDE_TAG if includes?(INCLUDE_TAG)
       parts << "agent=#{AGENT}"
       " " + parts.join(" ")
     end

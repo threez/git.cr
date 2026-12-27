@@ -27,6 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Error (`ERR`) packets of the server are reported as `Remote error: ...`.
 - Servers that send the service announcement before a protocol v2 response
   (Gitea) are supported.
+- A failed clone removes what it created. A retry, for example with credentials
+  after an `AuthenticationError`, failed with `Repository already exists`. The
+  `ssh` or `git-upload-pack` process is ended as well.
+- A clone only records refs whose objects were fetched, including the annotated
+  tags of the fetched commits. Refs to missing objects made `git fetch` and
+  `git fsck` fail in the clone.
+- `pull` and `reset` with a `branch` that is not checked out update only that
+  branch. They applied its changes to the working tree of the current branch.
+- Submodules pinned to a commit that is not the tip of the default branch can be
+  updated; it failed with `Repository is in detached HEAD state`. Submodules that
+  were skipped by the clone are cloned when they change.
+- `pull` no longer stores an empty pack each time there is nothing to pull.
 
 ### Security
 

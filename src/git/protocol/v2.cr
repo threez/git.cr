@@ -80,6 +80,7 @@ module Git
         w = PktLine::Writer.new(io)
         w.write_data("#{FETCH_COMMAND}\n")
         w.write_delim
+        w.write_data("#{CapabilitySet::INCLUDE_TAG}\n") # annotated tags of the fetched commits
         wants.each { |oid| w.write_data("#{WANT}#{oid.to_hex}\n") }
         shallows.each { |oid| w.write_data("#{SHALLOW}#{oid.to_hex}\n") }
         w.write_data("#{DEEPEN}#{depth}\n") if depth
