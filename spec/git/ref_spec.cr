@@ -1,6 +1,24 @@
 require "../spec_helper"
 
 describe Git::Repository::Ref do
+  describe ".valid_name?" do
+    it "accepts HEAD and well-formed names below refs/" do
+      %w(HEAD refs/heads/main refs/heads/feature/a-b refs/tags/v1.0 refs/heads/ü).each do |name|
+        Git::Repository::Ref.valid_name?(name).should be_true, name
+      end
+    end
+
+    it "rejects path traversal, malformed names and pseudo refs" do
+      [
+        "", "main", "../x", "refs/../x", "refs/heads/../../x", "refs/heads//x", "refs/heads/", "refs/heads/.x",
+        "refs/heads/a.lock", "refs/heads/a.lock/b", "refs/heads/a.", "refs/heads/a b", "refs/heads/a\nb",
+        "refs/heads/a@{1}", "refs/heads/a\\b", "refs/tags/v1^{}", "capabilities^{}",
+      ].each do |name|
+        Git::Repository::Ref.valid_name?(name).should be_false, name
+      end
+    end
+  end
+
   sha = "da39a3ee5e6b4b0d3255bfef95601890afd80709"
 
   describe ".parse_advertisement_line" do

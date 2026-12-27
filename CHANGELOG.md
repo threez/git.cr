@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-oProxyCommand=...:repo`) are rejected. `ssh` parsed them as options and ran
   the given command locally; a repository could trigger this through the URL of
   a submodule in `.gitmodules`.
+- Refs advertised with a malformed name are ignored. The name was used as a path
+  in the git directory, so a server could create or append to files outside of it
+  with a ref like `refs/heads/../../../x` when cloning with a separate `git_dir`
+  or as a submodule.
 
 ## [0.1.2] - 2026-10-11
 

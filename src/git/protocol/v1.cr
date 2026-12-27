@@ -162,7 +162,7 @@ module Git
         first = true
         packets.each do |data|
           ref, caps_raw = Repository::Ref.parse_advertisement_line(String.new(data))
-          refs << ref
+          refs << ref if Repository::Ref.valid_name?(ref.name)
           if first && (raw = caps_raw)
             caps = CapabilitySet.parse(raw)
             first = false

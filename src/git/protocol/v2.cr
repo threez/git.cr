@@ -61,6 +61,7 @@ module Git
           oid = Git.oid(parts[0])
           attrs = parts[1].split(' ')
           name = attrs[0]
+          next unless Repository::Ref.valid_name?(name)
           symref_target = attrs[1..]
             .find(&.starts_with?("symref-target:"))
             .try { |attr| attr["symref-target:".size..] }

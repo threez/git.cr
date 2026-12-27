@@ -35,6 +35,18 @@ module Git
       {new(name, Git.oid(oid_str)), caps_raw}
     end
 
+    # Returns true if *name* is `HEAD` or a well-formed name below `refs/`
+    # (the rules of `git check-ref-format`). Ref names are used as paths inside
+    # the git directory, so names sent by a remote must pass this check. It also
+    # rejects the `^{}` pseudo refs of protocol v1, which are not refs.
+    def self.valid_name?(name : String) : Bool
+      return true if name == HEAD_NAME
+      return false unless name.starts_with?("refs/")
+      return false if name.includes?("..") || name.includes?("@{") || name.ends_with?('.')
+      return false if name.each_byte.any? { |byte| byte <= 0x20 || byte == 0x7f || byte.unsafe_chr.in?('~', '^', ':', '?', '*', '[', '\\') }
+      name.split('/').none? { |part| part.empty? || part.starts_with?('.') || part.ends_with?(".lock") }
+    end
+
     # Returns true if this is the synthetic `HEAD` ref.
     def head? : Bool
       @name == HEAD_NAME
