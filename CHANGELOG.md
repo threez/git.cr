@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pull` no longer fails when the directory of a deleted file is already gone
   locally, when the working tree is reached through a symlink, or when its path
   contains glob characters such as `[`.
+- Errors of the `ssh` and `git-upload-pack` processes are reported. Their
+  message was always empty, or hidden behind `Unexpected EOF reading packet
+  header`. A process that writes a lot to stderr no longer blocks forever.
+- Error (`ERR`) packets of the server are reported as `Remote error: ...`.
+- Servers that send the service announcement before a protocol v2 response
+  (Gitea) are supported.
 
 ### Security
 

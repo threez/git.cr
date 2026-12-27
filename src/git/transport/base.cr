@@ -33,6 +33,11 @@ module Git
       def close : Nil
       end
 
+      # Ends the connection after an error without waiting for the server to finish.
+      # Never raises. No-op for stateless transports.
+      def abort : Nil
+      end
+
       # Issues one command exchange: writes *body* to the server and yields the response IO.
       # For HTTP each call is an independent stateless POST; for pipe it writes to stdin and
       # yields stdout (shared across all calls on the same open transport).

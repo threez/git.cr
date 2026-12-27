@@ -1,6 +1,34 @@
 require "../../spec_helper"
 
+# Runs git-upload-pack without GIT_PROTOCOL, so that it speaks v1.
+private class V1FileTransport < Git::Transport::Pipe
+  def initialize(@path : String)
+  end
+
+  def open : Nil
+    spawn_process("git-upload-pack", [@path])
+  end
+
+  private def command_name : String
+    "git-upload-pack"
+  end
+end
+
 describe Git::Protocol::V1 do
+  it "can be closed without a fetch on a pipe" do
+    pending! "git not available" unless Process.find_executable("git-upload-pack")
+    dir = spec_tmp("v1-close")
+    begin
+      Process.run("git", ["init", "-q", "--bare", dir])
+      session = Git::Protocol::Negotiator.open(V1FileTransport.new(dir))
+      session.should be_a(Git::Protocol::V1::Pipe)
+      session.refs.should be_empty
+      session.close
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
   describe ".build_want_body" do
     it "encodes want lines and done" do
       oid = Git.oid("a" * 40)

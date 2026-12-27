@@ -7,18 +7,48 @@ module Git
     @stdout : IO::FileDescriptor?
     @stderr : IO::FileDescriptor?
 
+    @stderr_text : Channel(String)?
+
     def close : Nil
-      @stdin.try &.close
       proc = @process
       return unless proc
-      status = proc.wait
+      @process = nil
+      status = finish(proc)
       unless status.success?
-        err = begin
-          @stderr.try(&.gets_to_end).try(&.strip) || ""
-        rescue IO::Error
-          ""
-        end
-        raise TransportError.new("#{command_name} failed (exit #{status.exit_code}): #{err}")
+        reason = status.exit_code?.try { |code| "exit #{code}" } || status.to_s
+        raise TransportError.new("#{command_name} failed (#{reason}): #{stderr_text}")
+      end
+    ensure
+      @stderr.try &.close
+    end
+
+    def abort : Nil
+      proc = @process
+      return unless proc
+      @process = nil
+      proc.terminate rescue nil
+      finish(proc)
+    ensure
+      @stderr.try &.close
+    end
+
+    # Closes both pipes first, so that a process blocked on either of them can exit.
+    private def finish(proc : Process) : Process::Status
+      @stdin.try &.close rescue nil
+      @stdout.try &.close
+      proc.wait
+    end
+
+    # Returns what the exited process wrote to stderr. A background process may keep
+    # the pipe open (ssh with ControlPersist), so this does not wait for long.
+    private def stderr_text : String
+      channel = @stderr_text
+      return "" unless channel
+      select
+      when text = channel.receive
+        text.strip
+      when timeout(1.second)
+        ""
       end
     end
 
@@ -51,15 +81,28 @@ module Git
       args : Array(String),
       env : Hash(String, String)? = nil,
     ) : Nil
+      stderr, child_stderr = IO.pipe(write_blocking: true)
       proc = Process.new(command, args: args,
         env: env,
         input: Process::Redirect::Pipe,
         output: Process::Redirect::Pipe,
-        error: Process::Redirect::Pipe)
+        error: child_stderr)
       @process = proc
       @stdin = proc.input
       @stdout = proc.output
-      @stderr = proc.error
+      @stderr = stderr
+      # Read stderr all the time, the process would block once the pipe is full.
+      @stderr_text = channel = Channel(String).new(1)
+      spawn do
+        text = IO::Memory.new
+        IO.copy(stderr, text) rescue nil
+        channel.send(text.to_s)
+      end
+    rescue ex : IO::Error
+      stderr.try &.close
+      raise TransportError.new("Cannot run #{command}: #{ex.message}", cause: ex)
+    ensure
+      child_stderr.try &.close
     end
 
     private abstract def command_name : String

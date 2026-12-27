@@ -44,6 +44,28 @@ describe Git::Protocol::Negotiator do
       session.should be_a(Git::Protocol::V2)
     end
 
+    it "returns a V2 session when the server sends the service line before it (Gitea)" do
+      mem = IO::Memory.new
+      neg_write_pkt(mem, "# service=git-upload-pack\n")
+      neg_write_flush(mem)
+      neg_write_pkt(mem, "version 2\n")
+      neg_write_pkt(mem, "ls-refs\n")
+      neg_write_flush(mem)
+      mem.rewind
+
+      session = Git::Protocol::Negotiator.detect_version_from_io(mem, stateless: true, transport: stub)
+      session.should be_a(Git::Protocol::V2)
+    end
+
+    it "reports the message of an ERR packet" do
+      mem = IO::Memory.new
+      neg_write_pkt(mem, "ERR access denied\n")
+      mem.rewind
+      expect_raises(Git::ProtocolError, "Remote error: access denied") do
+        Git::Protocol::Negotiator.detect_version_from_io(mem, stateless: true, transport: stub)
+      end
+    end
+
     it "returns a V1 session with refs for a v1 info/refs response" do
       oid = neg_make_oid('b')
       mem = IO::Memory.new
