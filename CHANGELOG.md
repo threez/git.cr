@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `git-cr` command line tool compiles again (`shards build` failed with a
   type error).
+- Submodules with a relative URL (`../sub.git`) can be cloned; they failed with
+  `Unsupported URL scheme: nil`.
+- `file://` and `ssh://` URLs with percent-encoded paths (`/my%20repos/a.git`)
+  find the repository.
 
 ### Security
 

@@ -197,7 +197,7 @@ describe "Git::Repository::Submodule" do
     it "resolves a ../ relative URL against the parent remote" do
       parent = Git.remote("https://github.com/org/repo.git")
       result = Git::Repository::Submodule.resolve_url("../other.git", parent)
-      result.should eq("/org/other.git")
+      result.should eq("https://github.com/org/other.git")
     end
   end
 end
