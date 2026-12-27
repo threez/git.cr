@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the git directory, so a server could create or append to files outside of it
   with a ref like `refs/heads/../../../x` when cloning with a separate `git_dir`
   or as a submodule.
+- Credentials are only sent to submodules on the same server as the parent
+  repository. They were sent to any URL listed in `.gitmodules`. Submodules on
+  another host that need credentials must now be cloned separately.
 
 ## [0.1.2] - 2026-10-11
 

@@ -124,17 +124,36 @@ module Git
       update_shallow_file(repo, existing_shallows, new_shallows, unshallowed)
       if submodules
         clone_sub = ->(sub_url : String, sub_dir : String) {
-          Client.clone(sub_url, Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true, credentials: credentials)
+          Client.clone(sub_url, Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true,
+            credentials: submodule_credentials(sub_url, remote, credentials))
           nil
         }
         reset_sub = ->(sub_dir : String) {
-          Client.reset(Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true, credentials: credentials)
+          sub_url = Repository::Config.read(Repository.open(Git.fs(sub_dir))).remote_url
+          Client.reset(Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true,
+            credentials: submodule_credentials(sub_url, remote, credentials))
           nil
         }
         Repository::Submodule.update_all(path.root, repo.git_dir.root, remote, changes, lfs, on_progress, credentials, clone_sub, reset_sub)
       end
 
       repo
+    end
+
+    # Returns *credentials* only when *sub_url* is on the same server as *parent*.
+    # Submodule URLs come from the cloned repository, which must not be able to
+    # send the user's credentials to a server of its choice.
+    private def self.submodule_credentials(
+      sub_url : String,
+      parent : Transport::RemoteURL,
+      credentials : Transport::Credentials?,
+    ) : Transport::Credentials?
+      sub = Git.remote(sub_url)
+      return unless sub.host.compare(parent.host, case_insensitive: true) == 0
+      return credentials if sub.scheme == parent.scheme && sub.port == parent.port
+      # An SSH parent has no use for HTTP credentials itself, so they are meant for
+      # the HTTPS submodules of the same host.
+      credentials if parent.ssh? && sub.scheme.https? && sub.port.nil?
     end
 
     private def self.apply_tree_diff(
@@ -215,7 +234,8 @@ module Git
       if submodules
         store = Object::Store.new(repo)
         clone_sub = ->(sub_url : String, sub_dir : String) {
-          Client.clone(sub_url, Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true, credentials: credentials)
+          Client.clone(sub_url, Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true,
+            credentials: submodule_credentials(sub_url, remote, credentials))
           nil
         }
         Repository::Submodule.init_all(into.root, repo.git_dir.root, remote, store, lfs, on_progress, credentials, clone_sub)
