@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `git-cr` command line tool compiles again (`shards build` failed with a
   type error).
 
+### Security
+
+- SSH URLs whose user or host starts with `-` (for example
+  `-oProxyCommand=...:repo`) are rejected. `ssh` parsed them as options and ran
+  the given command locally; a repository could trigger this through the URL of
+  a submodule in `.gitmodules`.
+
 ## [0.1.2] - 2026-10-11
 
 ### Changed

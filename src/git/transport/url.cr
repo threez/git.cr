@@ -84,10 +84,16 @@ module Git
       # Builds the argv to pass to Process.new for spawning an SSH connection.
       # The remote command (git-upload-pack) and quoted path are the final two args,
       # which SSH concatenates into a shell command on the remote host.
+      # Raises `Error` when the destination starts with `-`: ssh would parse it as an
+      # option, and `-oProxyCommand=...` runs a local command.
       def to_ssh_command : Array(String)
+        destination = @user ? "#{@user}@#{@host}" : @host
+        if destination.starts_with?('-')
+          raise Error.new("Invalid SSH destination: #{destination.inspect}")
+        end
         argv = ["ssh"]
         argv << "-p" << @port.to_s if @port
-        argv << (@user ? "#{@user}@#{@host}" : @host)
+        argv << destination
         argv << Protocol::SERVICE
         argv << quote_shell_path(@path)
         argv

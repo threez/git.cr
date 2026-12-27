@@ -55,6 +55,17 @@ describe Git::Transport::RemoteURL do
   end
 
   describe "#to_ssh_command" do
+    it "refuses a destination that ssh would parse as an option" do
+      [
+        "-oProxyCommand=touch pwned:repo.git",
+        "-oProxyCommand=touch@host:repo.git",
+        "ssh://-oProxyCommand=touch/repo.git",
+        "ssh://-oProxyCommand=touch@host/repo.git",
+      ].each do |raw|
+        expect_raises(Git::Error, /SSH destination/) { Git.remote(raw).to_ssh_command }
+      end
+    end
+
     it "builds basic SSH argv" do
       url = Git.remote("git@github.com:user/repo.git")
       argv = url.to_ssh_command
