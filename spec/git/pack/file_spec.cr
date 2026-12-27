@@ -94,4 +94,16 @@ describe Git::Pack::File do
       end
     end
   end
+
+  it "raises Pack::FileError when the object count exceeds Int32" do
+    body = "PACK\0\0\0\u{2}".to_slice + Bytes[0xff, 0xff, 0xff, 0xff]
+    path = File.join(spec_tmp("pack-count") + ".pack")
+    begin
+      expect_raises(Git::Pack::FileError, /object count/) do
+        Git::Pack::File.receive(IO::Memory.new(body + Digest::SHA1.digest(body)), path)
+      end
+    ensure
+      File.delete?(path)
+    end
+  end
 end

@@ -66,4 +66,36 @@ describe Git::Pack::Scanner do
   ensure
     FileUtils.rm_rf(dir) if dir
   end
+
+  it "raises Pack::FileError for malformed object entries" do
+    dir = spec_tmp("scanner-spec")
+    Dir.mkdir_p(dir)
+    path = File.join(dir, "bad.pack")
+    header = "PACK\0\0\0\u{2}\0\0\0\u{1}".to_slice
+    {
+      "no entry"             => Bytes.empty,
+      "unknown type"         => Bytes[0x50],
+      "endless size"         => Bytes.new(30, 0xff_u8),
+      "truncated ref delta"  => Bytes[0x70, 1, 2, 3],
+      "endless delta offset" => Bytes[0x60] + Bytes.new(30, 0xff_u8),
+    }.each do |name, entry|
+      File.write(path, header + entry)
+      expect_raises(Git::Pack::FileError) { Git::Pack::Scanner.scan(path, 1) }
+    rescue ex : Spec::AssertionFailed
+      fail "#{name}: #{ex.message}"
+    end
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "raises Pack::FileError when the object count cannot fit in the file" do
+    # A hostile server could otherwise make the client allocate room for 2^31 objects.
+    dir = spec_tmp("scanner-spec")
+    Dir.mkdir_p(dir)
+    path = File.join(dir, "count.pack")
+    write_spec_pack(path, [] of {Git::Object::Id, Git::Pack::ObjectType, Bytes})
+    expect_raises(Git::Pack::FileError, /object count/) { Git::Pack::Scanner.scan(path, 1000) }
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
 end

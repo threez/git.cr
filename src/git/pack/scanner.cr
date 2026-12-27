@@ -41,6 +41,9 @@ module Git
       # and OFS_DELTA resolution needs random access to earlier offsets.
       def self.scan(pack_path : String, object_count : Int32, fs : FileSystem = FileSystem::Local.new) : Array(RawObject)
         pack = fs.read(pack_path).to_slice
+        if object_count > pack.size
+          raise Pack::FileError.new("Invalid pack object count #{object_count} for #{pack.size} bytes")
+        end
         objects = Array(RawObject).new(object_count)
 
         pos = PACK_HEADER_SIZE
@@ -62,7 +65,8 @@ module Git
             shift += 7
           end
 
-          obj_type = ObjectType.from_value(type_int.to_u8)
+          obj_type = ObjectType.from_value?(type_int.to_u8) ||
+                     raise Pack::FileError.new("Unknown pack object type #{type_int} at offset #{obj_start}")
 
           base_offset = nil.as(Int64?)
           base_sha1 = nil.as(Object::Id?)
@@ -100,6 +104,8 @@ module Git
         end
 
         objects
+      rescue ex : IndexError | OverflowError
+        raise Pack::FileError.new("Malformed pack entry: #{ex.message}", cause: ex)
       end
     end
   end

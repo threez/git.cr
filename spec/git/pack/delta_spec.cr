@@ -134,4 +134,18 @@ describe Git::Pack::Delta do
       sha.to_hex.should eq("ce013625030ba8dba906f756967f9e9ca394464a")
     end
   end
+
+  it "raises Pack::FileError for malformed deltas" do
+    base = "base\n".to_slice
+    {
+      "truncated copy"      => Bytes[5, 5, 0x91, 0],
+      "copy offset too big" => Bytes[5, 5, 0x9f, 0xff, 0xff, 0xff, 0xff, 5],
+      "negative size"       => Bytes[5] + Bytes.new(9, 0x80_u8) + Bytes[1],
+      "huge size"           => Bytes[5, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f],
+    }.each do |name, delta|
+      expect_raises(Git::Pack::FileError) { Git::Pack::Delta.apply(base, delta) }
+    rescue ex : Spec::AssertionFailed
+      fail "#{name}: #{ex.message}"
+    end
+  end
 end

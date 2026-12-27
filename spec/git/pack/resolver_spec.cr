@@ -84,6 +84,11 @@ describe Git::Pack::Resolver do
     resolver2 = Git::Pack::Resolver.new(pack_path, count2)
     resolver2.resolve! # must not raise "broken delta chain"
     resolver2[base_oid].should_not be_nil
+
+    # git reads the count from the pack header, which must include the base.
+    if Process.find_executable("git")
+      Process.run("git", ["verify-pack", pack_path]).success?.should be_true
+    end
   ensure
     FileUtils.rm_rf(dir) if dir
   end
