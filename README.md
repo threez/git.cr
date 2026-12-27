@@ -6,16 +6,16 @@ A pure Crystal implementation of the Git client protocol. Clone and pull reposit
 require "git"
 
 # Clone
-Git::Client.clone("https://github.com/crystal-lang/crystal.git", "/tmp/crystal")
+Git.clone("https://github.com/crystal-lang/crystal.git", "/tmp/crystal")
 
 # Pull (fast-forward only; raises NonFastForwardError if upstream diverged)
-Git::Client.pull("/tmp/crystal")
+Git.pull("/tmp/crystal")
 
 # Sync (fast-forward if possible, hard-reset otherwise)
-Git::Client.sync("/tmp/crystal")
+Git.sync("/tmp/crystal")
 
 # Reset to remote HEAD unconditionally (e.g. after upstream force-push)
-Git::Client.reset("/tmp/crystal")
+Git.reset("/tmp/crystal")
 ```
 
 ## Installation
@@ -95,7 +95,7 @@ Integration tests create temporary bare repositories under `spec/tmp/`.
 - **`.gitattributes` processing** — line-ending conversion and filter drivers are not applied during checkout.
 - **Large pack offset table** — packs larger than 2 GB (requiring the 64-bit offset table in `.idx` v2) are not supported.
 - **Merge strategies** — only fast-forward merges are supported; merge commits and rebase are not.
-- **Reflogs** — `.git/logs/` is not read or written.
+- **Index** — `.git/index` is not written, so `git status` in a fresh clone reports every file as deleted until `git reset` is run.
 
 ## Contributing
 
