@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `git-cr` command line tool compiles again (`shards build` failed with a
+  type error).
+
 ## [0.1.2] - 2026-10-11
 
 ### Changed
