@@ -94,6 +94,10 @@ module Git
       end
 
       def glob(pattern : String) : Array(String)
+        # The root is a literal path even when it contains glob characters.
+        if !@root.empty? && pattern.starts_with?(@root)
+          pattern = @root.gsub(/[*?\[\]{}\\]/) { |char| "\\#{char}" } + pattern[@root.size..]
+        end
         Dir.glob(pattern)
       end
 

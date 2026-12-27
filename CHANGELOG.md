@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Unsupported URL scheme: nil`.
 - `file://` and `ssh://` URLs with percent-encoded paths (`/my%20repos/a.git`)
   find the repository.
+- `pull`, `reset` and `sync` handle symlinks: deleting one raised an error, and
+  added or changed ones were written as regular files. Changes of only the
+  executable bit are applied too.
+- `pull` no longer fails when the directory of a deleted file is already gone
+  locally, when the working tree is reached through a symlink, or when its path
+  contains glob characters such as `[`.
 
 ### Security
 

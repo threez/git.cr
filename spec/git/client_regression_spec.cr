@@ -127,4 +127,77 @@ describe "Git::Client regressions", tags: "integration" do
     File.exists?(File.join(root, "pwned")).should be_false
     File.read(File.join(root, "gitdir", "packed-refs")).should_not contain("pwned")
   end
+
+  it "pulls added, changed and deleted symlinks and mode-only changes" do
+    src = File.join(root, "src")
+    clone = File.join(root, "clone")
+    init_source(src)
+    File.write(File.join(src, "a.txt"), "a\n")
+    File.write(File.join(src, "run.sh"), "true\n")
+    File.write(File.join(src, "was_file"), "x\n")
+    File.symlink("a.txt", File.join(src, "gone"))
+    File.symlink("a.txt", File.join(src, "moved"))
+    File.symlink("a.txt", File.join(src, "was_link"))
+    commit_all(src, "one")
+    Git.clone("file://#{src}", clone)
+
+    %w(gone moved was_link was_file).each { |name| File.delete(File.join(src, name)) }
+    File.symlink("run.sh", File.join(src, "moved"))
+    File.symlink("run.sh", File.join(src, "added"))
+    File.symlink("run.sh", File.join(src, "was_file"))
+    File.write(File.join(src, "was_link"), "y\n")
+    File.chmod(File.join(src, "run.sh"), 0o755)
+    commit_all(src, "two")
+    Git.pull(clone)
+
+    File.symlink?(File.join(clone, "gone")).should be_false
+    %w(moved added was_file).each { |name| File.readlink(File.join(clone, name)).should eq("run.sh") }
+    File.symlink?(File.join(clone, "was_link")).should be_false
+    File.read(File.join(clone, "was_link")).should eq("y\n")
+    File::Info.executable?(File.join(clone, "run.sh")).should be_true
+  end
+
+  it "pulls the deletion of a file whose directory is already gone locally" do
+    src = File.join(root, "src")
+    clone = File.join(root, "clone")
+    init_source(src)
+    File.write(File.join(src, "a.txt"), "a\n")
+    Dir.mkdir(File.join(src, "dir"))
+    File.write(File.join(src, "dir", "b.txt"), "b\n")
+    commit_all(src, "one")
+    Git.clone("file://#{src}", clone)
+    FileUtils.rm_rf(File.join(src, "dir"))
+    commit_all(src, "two")
+
+    FileUtils.rm_rf(File.join(clone, "dir"))
+    Git.pull(clone)
+    File.exists?(File.join(clone, "a.txt")).should be_true
+  end
+
+  it "pulls into a working tree reached through a symlink" do
+    src = File.join(root, "src")
+    init_source(src)
+    File.write(File.join(src, "a.txt"), "a\n")
+    commit_all(src, "one")
+    Git.clone("file://#{src}", File.join(root, "clone"))
+    File.symlink("clone", File.join(root, "current"))
+
+    File.write(File.join(src, "a.txt"), "b\n")
+    commit_all(src, "two")
+    Git.pull(File.join(root, "current"))
+    File.read(File.join(root, "clone", "a.txt")).should eq("b\n")
+  end
+
+  it "pulls into a directory whose name contains glob characters" do
+    src = File.join(root, "src")
+    clone = File.join(root, "app[1]{a,b}")
+    init_source(src)
+    File.write(File.join(src, "a.txt"), "a\n")
+    commit_all(src, "one")
+    Git.clone("file://#{src}", clone)
+    File.write(File.join(src, "a.txt"), "b\n")
+    commit_all(src, "two")
+    Git.pull(clone)
+    File.read(File.join(clone, "a.txt")).should eq("b\n")
+  end
 end
