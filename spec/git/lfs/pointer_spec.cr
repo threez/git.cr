@@ -37,6 +37,11 @@ describe Git::LFS::Pointer do
       Git::LFS::Pointer.parse?(data.to_slice).should be_nil
     end
 
+    it "returns nil for a file that starts like a pointer but is not valid UTF-8" do
+      data = "version https://git-lfs.github.com/spec/v1\n".to_slice + Bytes[0xff, 0xfe]
+      Git::LFS::Pointer.parse?(data).should be_nil
+    end
+
     it "returns nil for empty bytes" do
       Git::LFS::Pointer.parse?(Bytes.empty).should be_nil
     end

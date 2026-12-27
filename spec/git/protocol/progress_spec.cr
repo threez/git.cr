@@ -48,6 +48,13 @@ describe Git::Protocol::ProgressMessage do
       msg.raw.should eq(msg.task)
     end
 
+    it "does not raise on invalid UTF-8 or numbers that are too large" do
+      Git::Protocol::ProgressMessage.parse(String.new(Bytes[0x61, 0xff, 0x3a])).percent.should be_nil
+      msg = Git::Protocol::ProgressMessage.parse("Counting objects: 1% (1/99999999999)")
+      msg.percent.should eq(1)
+      msg.total.should be_nil
+    end
+
     it "preserves the raw line" do
       line = "Compressing objects: 100% (46/46), done."
       msg = Git::Protocol::ProgressMessage.parse(line)
