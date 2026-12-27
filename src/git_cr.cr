@@ -68,9 +68,9 @@ when "clone"
     parser.unknown_args { |args| url = args[0]?; dir = args[1]? }
   end
 
-  url_val = url || die "missing <url>"
-  dir_val = dir || die "missing <dir>"
-  git_dir = git_dir_path ? Git.fs(git_dir_path) : nil
+  url_val = (url || die "missing <url>").as(String)
+  dir_val = (dir || die "missing <dir>").as(String)
+  git_dir = git_dir_path.try { |path| Git.fs(path) }
   credentials = build_credentials(user, password, token)
 
   begin
@@ -104,7 +104,7 @@ when "pull", "sync", "reset"
     parser.unknown_args { |args| dir = args[0]? }
   end
 
-  dir_val = dir || die "missing <dir>"
+  dir_val = (dir || die "missing <dir>").as(String)
   fs = Git.safe_fs(dir_val)
   credentials = build_credentials(user, password, token)
 

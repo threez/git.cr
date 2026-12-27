@@ -39,7 +39,7 @@ module Git
         return parse(relative) unless relative.starts_with?("./") || relative.starts_with?("../")
         base = parent.path.chomp("/") + "/"
         joined = ::File.expand_path(relative, base)
-        new(parent.scheme, parent.host, joined, joined, parent.user, parent.port)
+        new(parent.scheme, parent.host, joined, build_url(parent, joined), parent.user, parent.port)
       end
 
       # Parses *raw* into a `RemoteURL`. Raises `Error` on an unknown scheme.
@@ -57,11 +57,12 @@ module Git
                  end
 
         if scheme.file?
-          return new(scheme, "", normalize_path(uri.path), raw)
+          return new(scheme, "", normalize_path(URI.decode(uri.path)), raw)
         end
 
         host = uri.host.presence || raise Error.new("Missing host in URL: #{raw}")
-        path = normalize_path(uri.path)
+        # Only HTTP sends the path as part of a URL; ssh and file name a real path.
+        path = normalize_path(scheme.ssh? ? URI.decode(uri.path) : uri.path)
 
         new(scheme, host, path, raw, uri.user, uri.port)
       end
@@ -84,10 +85,16 @@ module Git
       # Builds the argv to pass to Process.new for spawning an SSH connection.
       # The remote command (git-upload-pack) and quoted path are the final two args,
       # which SSH concatenates into a shell command on the remote host.
+      # Raises `Error` when the destination starts with `-`: ssh would parse it as an
+      # option, and `-oProxyCommand=...` runs a local command.
       def to_ssh_command : Array(String)
+        destination = @user ? "#{@user}@#{@host}" : @host
+        if destination.starts_with?('-')
+          raise Error.new("Invalid SSH destination: #{destination.inspect}")
+        end
         argv = ["ssh"]
         argv << "-p" << @port.to_s if @port
-        argv << (@user ? "#{@user}@#{@host}" : @host)
+        argv << destination
         argv << Protocol::SERVICE
         argv << quote_shell_path(@path)
         argv
@@ -95,6 +102,15 @@ module Git
 
       def to_s(io : IO) : Nil
         io << @original
+      end
+
+      # Rebuilds a parseable URL for *path* on the same server as *parent*.
+      private def self.build_url(parent : RemoteURL, path : String) : String
+        encoded = parent.http? ? path : URI.encode_path(path)
+        return "file://#{encoded}" if parent.file?
+        user = parent.user.try { |name| "#{URI.encode_www_form(name)}@" }
+        port = parent.port.try { |number| ":#{number}" }
+        "#{parent.scheme.to_s.downcase}://#{user}#{parent.host}#{port}#{encoded}"
       end
 
       private def self.scp_style?(raw : String) : Bool

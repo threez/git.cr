@@ -11,6 +11,7 @@ module Git
       # or trailing SHA-1 checksum mismatch.
       def self.receive(io : IO, output_path : String, fs : FileSystem = FileSystem::Local.new) : Int32
         magic, version, count = read_pack_header(io)
+        raise Pack::FileError.new("Invalid pack object count: #{count}") if count > Int32::MAX
 
         # Write to a temp file while computing SHA-1 over all bytes written.
         # The last 20 bytes of the stream are the expected checksum — we write them

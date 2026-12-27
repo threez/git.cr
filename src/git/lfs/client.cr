@@ -1,3 +1,4 @@
+require "digest/sha256"
 require "http/client"
 require "json"
 require "uri"
@@ -95,7 +96,11 @@ module Git
           download = obj.dig?("actions", "download") || next
           href = download["href"]?.try(&.as_s?) || next
           extra_headers = parse_response_headers(download["header"]?)
-          result[oid] = download_object(href, extra_headers)
+          content = download_object(href, extra_headers)
+          unless Digest::SHA256.hexdigest(content) == oid
+            raise LFSError.new("LFS download does not match its object id #{oid}")
+          end
+          result[oid] = content
         end
         result
       rescue JSON::ParseException

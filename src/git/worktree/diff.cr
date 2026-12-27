@@ -78,7 +78,7 @@ module Git
             else
               changes << Change.new(Change::Kind::Deleted, path)
             end
-          elsif old_e && new_e && old_e.oid != new_e.oid
+          elsif old_e && new_e && (old_e.oid != new_e.oid || old_e.mode != new_e.mode)
             # Changed — handle type transitions (file↔directory) by emitting explicit
             # Deleted entries for the old side before Added/Modified for the new side.
             if new_e.directory?

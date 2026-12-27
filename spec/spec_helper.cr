@@ -1,6 +1,7 @@
 require "spec"
 require "compress/zlib"
 require "file_utils"
+require "http/server"
 require "../src/git"
 
 SPEC_TMP = File.expand_path(File.join(__DIR__, "tmp"))
@@ -129,4 +130,77 @@ def make_spec_store(objects : Array({Git::Object::Id, Git::Pack::ObjectType, Byt
   map = Hash(Git::Object::Id, {Git::Pack::ObjectType, Bytes}).new
   objects.each { |oid, type, data| map[oid] = {type, data} }
   Git::Object::Store.new(map)
+end
+
+# Returns the full path to git-http-backend by asking git for its exec-path.
+def git_http_backend_path : String?
+  proc = Process.new("git", ["--exec-path"],
+    output: Process::Redirect::Pipe,
+    error: Process::Redirect::Close)
+  exec_path = proc.output.gets_to_end.strip
+  proc.wait
+  path = File.join(exec_path, "git-http-backend")
+  (File.exists?(path) && File::Info.executable?(path)) ? path : nil
+rescue
+  nil
+end
+
+# Starts an HTTP server backed by git-http-backend (one CGI process per request).
+# *repo_root* is the directory containing the bare repo(s) to serve.
+# Appends every request to *requests* when given.
+# Yields the bound port; shuts down the server when the block returns.
+def with_git_http_server(repo_root : String, backend : String, requests : Array(HTTP::Request)? = nil, &block : Int32 ->) : Nil
+  server = HTTP::Server.new do |ctx|
+    requests.try &.<<(ctx.request)
+    env = {
+      "GIT_PROJECT_ROOT"    => repo_root,
+      "GIT_HTTP_EXPORT_ALL" => "1",
+      "PATH_INFO"           => ctx.request.path,
+      "QUERY_STRING"        => ctx.request.query || "",
+      "REQUEST_METHOD"      => ctx.request.method,
+      "CONTENT_TYPE"        => ctx.request.headers["Content-Type"]? || "",
+      "HTTP_GIT_PROTOCOL"   => ctx.request.headers["Git-Protocol"]? || "",
+    }
+
+    body_bytes = Bytes.empty
+    if body_io = ctx.request.body
+      mem = IO::Memory.new
+      IO.copy(body_io, mem)
+      body_bytes = mem.to_slice
+    end
+    env["CONTENT_LENGTH"] = body_bytes.size.to_s unless body_bytes.empty?
+
+    cgi_proc = Process.new(backend,
+      env: env,
+      input: Process::Redirect::Pipe,
+      output: Process::Redirect::Pipe,
+      error: Process::Redirect::Close)
+    cgi_proc.input.write(body_bytes)
+    cgi_proc.input.close
+    cgi_out = IO::Memory.new
+    IO.copy(cgi_proc.output, cgi_out)
+    cgi_proc.wait
+    cgi_out.rewind
+
+    # Parse CGI response headers (CRLF-terminated, blank line ends them)
+    status_code = 200
+    while line = cgi_out.gets(chomp: true)
+      break if line.empty?
+      if line.starts_with?("Status:")
+        status_code = line.split(' ', 3)[1].to_i? || 200
+      elsif colon = line.index(':')
+        ctx.response.headers[line[0, colon].strip] = line[(colon + 1)..].strip
+      end
+    end
+    ctx.response.status_code = status_code
+    IO.copy(cgi_out, ctx.response)
+  end
+
+  address = server.bind_tcp("127.0.0.1", 0)
+  spawn server.listen
+  begin
+    block.call(address.port)
+  ensure
+    server.close
+  end
 end

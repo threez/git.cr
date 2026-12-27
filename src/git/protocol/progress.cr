@@ -32,10 +32,11 @@ module Git
       # Parses one progress line into a `ProgressMessage`. Never raises — unrecognised
       # lines produce a message with `task == raw` and all numeric fields nil.
       def self.parse(line : String) : ProgressMessage
+        line = line.scrub
         if m = line.match(/^(.+?):\s*(\d+)%\s*\((\d+)\/(\d+)\)(.*)/)
-          new(m[1].strip, line, m[3].to_i, m[4].to_i, m[2].to_i, m[5].includes?("done"))
+          new(m[1].strip, line, m[3].to_i?, m[4].to_i?, m[2].to_i?, m[5].includes?("done"))
         elsif m = line.match(/^(.+?):\s*(\d+),\s*done\.\s*$/)
-          new(m[1].strip, line, m[2].to_i, done: true)
+          new(m[1].strip, line, m[2].to_i?, done: true)
         else
           new(line, line)
         end

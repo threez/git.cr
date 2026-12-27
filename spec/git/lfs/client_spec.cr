@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "http/server"
+require "digest/sha256"
 
 private def with_tempdir(&)
   dir = spec_tmp("lfs-spec")
@@ -91,6 +92,34 @@ describe Git::LFS::Client do
         pointer = Git::LFS::Pointer.new("a" * 64, 42_i64)
         client.fetch_batch([pointer])
         captured.receive?.should eq("Bearer lfs-token")
+      ensure
+        server.close
+      end
+    end
+  end
+
+  describe "#fetch_batch" do
+    it "raises LFSError when the downloaded content does not match the pointer" do
+      content = "expected\n"
+      oid = Digest::SHA256.hexdigest(content)
+      served = content
+      port = 0
+      server = HTTP::Server.new do |ctx|
+        if ctx.request.path == "/object"
+          ctx.response.print(served)
+        else
+          ctx.response.print({objects: [{oid: oid, actions: {download: {href: "http://127.0.0.1:#{port}/object"}}}]}.to_json)
+        end
+      end
+      port = server.bind_tcp("127.0.0.1", 0).port
+      spawn server.listen
+      begin
+        client = Git::LFS::Client.new(Git.remote("http://127.0.0.1:#{port}/repo.git"))
+        pointers = [Git::LFS::Pointer.new(oid, content.bytesize.to_i64)]
+        client.fetch_batch(pointers)[oid].should eq(content.to_slice)
+
+        served = "truncat"
+        expect_raises(Git::LFS::LFSError, /does not match/) { client.fetch_batch(pointers) }
       ensure
         server.close
       end

@@ -27,8 +27,16 @@ module Git
       git_dir : FileSystem? = nil,
     ) : Repository
       remote = Git.remote(url)
+      new_dir = !into.exists?(into.root)
       repo = Repository.init(into, git_dir)
-      clone_with_transport(remote, repo, url, into, branch, on_progress, lfs, submodules, depth, credentials)
+      begin
+        clone_with_transport(remote, repo, url, into, branch, on_progress, lfs, submodules, depth, credentials)
+      rescue ex
+        # Leave no half-made repository behind, it would make a retry fail.
+        repo.git_dir.rm_rf(repo.git_dir.root)
+        into.rm_rf(new_dir ? into.root : into.join(Repository::GIT_DIR))
+        raise ex
+      end
       repo
     end
 
@@ -89,6 +97,7 @@ module Git
       config = Repository::Config.read(repo)
       remote = Git.remote(config.remote_url)
 
+      head_branch = repo.current_branch?
       current = branch == "HEAD" ? repo.current_branch : branch
       local_tip = repo.branch_tip(current)
 
@@ -96,22 +105,24 @@ module Git
       existing_shallows = repo.read_shallow
 
       new_pack = repo.new_packfile_path
-      refs, new_resolver, new_shallows, unshallowed = pull_with_transport(
+      fetched = pull_with_transport(
         remote, store, local_tip, current, new_pack, on_progress, existing_shallows, credentials
       )
-
-      target = refs.find { |ref| ref.branch? && ref.branch_name == current } ||
-               raise Error.new("Branch #{current.inspect} not found on remote")
-
-      return repo if target.oid == local_tip
+      return repo unless fetched
+      target, new_resolver, new_shallows, unshallowed = fetched
 
       graph = CommitGraph::Chain.load(repo.git_dir.root)
       check_fast_forward!(target.oid, local_tip, store, new_resolver, graph, existing_shallows, fast_forward_only)
 
-      lfs_client = lfs ? lfs_client_for(remote, path, credentials) : nil
-      changes = apply_tree_diff(path, local_tip, target.oid, store, new_resolver, lfs_client)
+      # Only the checked-out branch has a working tree to update.
+      checked_out = current == head_branch
+      changes = [] of Worktree::Change
+      if checked_out
+        lfs_client = lfs ? lfs_client_for(remote, path, credentials) : nil
+        changes = apply_tree_diff(path, local_tip, target.oid, store, new_resolver, lfs_client)
+        repo.write_orig_head(local_tip)
+      end
 
-      repo.write_orig_head(local_tip)
       repo.write_branch(current, target.oid)
       repo.write_tracking_ref("origin", current, target.oid)
       repo.write_fetch_head(target.oid, current, config.remote_url)
@@ -119,22 +130,62 @@ module Git
       reflog_msg = fast_forward_only ? "pull: Fast-forward" : "reset: moving to origin/#{current}"
       repo.append_reflog("refs/heads/#{current}", local_tip, target.oid, reflog_msg)
       repo.append_reflog("refs/remotes/origin/#{current}", local_tip, target.oid, reflog_msg)
-      repo.append_reflog("HEAD", local_tip, target.oid, reflog_msg)
+      repo.append_reflog("HEAD", local_tip, target.oid, reflog_msg) if checked_out
 
       update_shallow_file(repo, existing_shallows, new_shallows, unshallowed)
-      if submodules
+      if submodules && checked_out
         clone_sub = ->(sub_url : String, sub_dir : String) {
-          Client.clone(sub_url, Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true, credentials: credentials)
+          Client.clone(sub_url, Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true,
+            credentials: submodule_credentials(sub_url, remote, credentials))
           nil
         }
         reset_sub = ->(sub_dir : String) {
-          Client.reset(Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true, credentials: credentials)
+          sub_repo = Repository.open(Git.fs(sub_dir))
+          sub_url = Repository::Config.read(sub_repo).remote_url
+          sub_credentials = submodule_credentials(sub_url, remote, credentials)
+          if sub_repo.current_branch?
+            Client.reset(Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true, credentials: sub_credentials)
+          else
+            fetch_detached(sub_repo, Git.remote(sub_url), on_progress, sub_credentials)
+          end
           nil
         }
         Repository::Submodule.update_all(path.root, repo.git_dir.root, remote, changes, lfs, on_progress, credentials, clone_sub, reset_sub)
       end
 
       repo
+    end
+
+    # Fetches the remote's default branch into the object store of *repo*, whose HEAD
+    # is detached, without moving HEAD or any branch.
+    private def self.fetch_detached(
+      repo : Repository,
+      remote : Transport::RemoteURL,
+      on_progress : Protocol::ProgressCallback?,
+      credentials : Transport::Credentials?,
+    ) : Nil
+      existing_shallows = repo.read_shallow
+      fetched = pull_with_transport(remote, Object::Store.new(repo), repo.read_head_oid, nil,
+        repo.new_packfile_path, on_progress, existing_shallows, credentials)
+      return unless fetched
+      _, _, new_shallows, unshallowed = fetched
+      update_shallow_file(repo, existing_shallows, new_shallows, unshallowed)
+    end
+
+    # Returns *credentials* only when *sub_url* is on the same server as *parent*.
+    # Submodule URLs come from the cloned repository, which must not be able to
+    # send the user's credentials to a server of its choice.
+    private def self.submodule_credentials(
+      sub_url : String,
+      parent : Transport::RemoteURL,
+      credentials : Transport::Credentials?,
+    ) : Transport::Credentials?
+      sub = Git.remote(sub_url)
+      return unless sub.host.compare(parent.host, case_insensitive: true) == 0
+      return credentials if sub.scheme == parent.scheme && sub.port == parent.port
+      # An SSH parent has no use for HTTP credentials itself, so they are meant for
+      # the HTTPS submodules of the same host.
+      credentials if parent.ssh? && sub.scheme.https? && sub.port.nil?
     end
 
     private def self.apply_tree_diff(
@@ -197,11 +248,15 @@ module Git
       credentials : Transport::Credentials?,
     ) : Nil
       transport = Transport.for(remote, credentials)
-      session = Protocol::Negotiator.open(transport)
-      refs, target, clone_shallows, object_count = run_clone_fetch(session, repo.packfile_path, depth, branch, on_progress)
+      refs, target, clone_shallows, object_count = abort_on_error(transport) do
+        run_clone_fetch(Protocol::Negotiator.open(transport), repo.packfile_path, depth, branch, on_progress)
+      end
 
       lfs_client = lfs && !transport.needs_post_checkout_lfs? ? lfs_client_for(remote, into, credentials) : nil
-      commit_oid = index_and_checkout(repo, target, into, object_count, lfs_client)
+      commit_oid, resolver = index_and_checkout(repo, target, into, object_count, lfs_client)
+      # Only the target was fetched. Refs to other objects would make the repository
+      # corrupt for git, which then refuses to fetch into it.
+      refs = refs.select { |ref| resolver[ref.oid] }
 
       if lfs && transport.needs_post_checkout_lfs?
         if client = lfs_client_for(remote, into, credentials)
@@ -215,7 +270,8 @@ module Git
       if submodules
         store = Object::Store.new(repo)
         clone_sub = ->(sub_url : String, sub_dir : String) {
-          Client.clone(sub_url, Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true, credentials: credentials)
+          Client.clone(sub_url, Git.fs(sub_dir), on_progress: on_progress, lfs: lfs, submodules: true,
+            credentials: submodule_credentials(sub_url, remote, credentials))
           nil
         }
         Repository::Submodule.init_all(into.root, repo.git_dir.root, remote, store, lfs, on_progress, credentials, clone_sub)
@@ -226,14 +282,24 @@ module Git
       remote : Transport::RemoteURL,
       store : Object::Store,
       local_tip : Object::Id,
-      branch : String,
+      branch : String?,
       pack_path : String,
       on_progress : Protocol::ProgressCallback?,
       shallows : Array(Object::Id),
       credentials : Transport::Credentials? = nil,
-    ) : {Array(Repository::Ref), Pack::Resolver, Array(Object::Id), Array(Object::Id)}
+    ) : {Repository::Ref, Pack::Resolver, Array(Object::Id), Array(Object::Id)}?
       transport = Transport.for(remote, credentials)
-      run_pull_session(Protocol::Negotiator.open(transport), branch, local_tip, pack_path, on_progress, shallows, store)
+      abort_on_error(transport) do
+        run_pull_session(Protocol::Negotiator.open(transport), branch, local_tip, pack_path, on_progress, shallows, store)
+      end
+    end
+
+    # Ends the transport's subprocess, if it has one, when the block raises.
+    private def self.abort_on_error(transport : Transport::Base, &)
+      yield
+    rescue ex
+      transport.abort
+      raise ex
     end
 
     private def self.run_clone_fetch(
@@ -276,11 +342,11 @@ module Git
       work_dir : FileSystem,
       object_count : Int32,
       lfs_client : LFS::Client?,
-    ) : Object::Id
+    ) : {Object::Id, Pack::Resolver}
       resolver = resolve_and_index(repo.packfile_path, object_count)
       commit_oid = peel_to_commit(target.oid, resolver)
       Worktree::Checkout.run(resolver, commit_oid, work_dir, lfs_client)
-      commit_oid
+      {commit_oid, resolver}
     end
 
     # Selects the target ref for the clone. "HEAD" resolves to the remote's default branch.
@@ -329,7 +395,7 @@ module Git
       url : String,
       commit_oid : Object::Id,
     ) : Nil
-      repo.write_packed_refs(refs)
+      repo.write_packed_refs(refs.reject(&.head?))
       if branch = target.branch_name
         repo.write_head(branch)
       else
@@ -353,19 +419,29 @@ module Git
       end
     end
 
+    # Fetches *branch*, or the remote's default branch when nil.
+    # Returns nil when its tip is already *local_tip*.
     private def self.run_pull_session(
       session : Protocol::Session,
-      branch : String,
+      branch : String?,
       local_tip : Object::Id,
       pack_path : String,
       on_progress : Protocol::ProgressCallback?,
       shallows : Array(Object::Id),
       store : Object::Store,
-    ) : {Array(Repository::Ref), Pack::Resolver, Array(Object::Id), Array(Object::Id)}
+    ) : {Repository::Ref, Pack::Resolver, Array(Object::Id), Array(Object::Id)}?
       refs = session.refs
       raise Error.new("Remote repository has no refs") if refs.empty?
-      target = refs.find { |ref| ref.branch? && ref.branch_name == branch } ||
-               raise Error.new("Branch #{branch.inspect} not found on remote")
+      if branch
+        target = refs.find { |ref| ref.branch? && ref.branch_name == branch } ||
+                 raise Error.new("Branch #{branch.inspect} not found on remote")
+      else
+        target = resolve_head_target(refs)
+      end
+      if target.oid == local_tip
+        session.close
+        return
+      end
 
       new_shallows = [] of Object::Id
       unshallowed = [] of Object::Id
@@ -377,7 +453,7 @@ module Git
       end
       session.close
 
-      {refs, resolve_and_index(pack_path, object_count, store), new_shallows, unshallowed}
+      {target, resolve_and_index(pack_path, object_count, store), new_shallows, unshallowed}
     end
   end
 end

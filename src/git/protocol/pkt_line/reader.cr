@@ -6,13 +6,14 @@ module Git
       end
 
       # Reads the next packet. Returns `{Type, Bytes?}` — data is `nil` for Flush/Delim.
-      # Raises `ProtocolError` on truncated input or invalid hex in the length header.
+      # Raises `ProtocolError` on truncated input, invalid hex in the length header, or
+      # an `ERR` packet, which servers send instead of any other packet to give up.
       def read_packet : {Type, Bytes?}
         header = Bytes.new(4)
         begin
           @io.read_fully(header)
-        rescue IO::EOFError
-          raise ProtocolError.new("Unexpected EOF reading packet header")
+        rescue ex : IO::EOFError
+          raise ProtocolError.new("Unexpected EOF reading packet header", cause: ex)
         end
 
         len_str = String.new(header)
@@ -34,6 +35,9 @@ module Git
             @io.read_fully(data) if data_len > 0
           rescue IO::EOFError
             raise ProtocolError.new("Unexpected EOF reading #{data_len} bytes of packet data")
+          end
+          if data.size > 4 && data[0, 4] == "ERR ".to_slice
+            raise ProtocolError.new("Remote error: #{String.new(data[4..]).strip}")
           end
           {Type::Data, data}
         end

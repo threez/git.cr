@@ -36,6 +36,8 @@ module Git
     # Pack::IndexWriter.write_for_pack(resolver.sha1_map.values, pack_path)
     # ```
     class Resolver < Object::BlobSource
+      COUNT_OFFSET = 8 # of the object count in the pack header
+
       # Map of SHA-1 → resolved object, populated by `resolve!`.
       getter sha1_map : Hash(Object::Id, ResolvedObject)
 
@@ -50,7 +52,7 @@ module Git
       # (required for thin packs produced by servers that know what objects the client has).
       # External bases are appended to the pack file so it is self-contained on reopen.
       def resolve!(store : Object::BlobSource? = nil) : Nil
-        raw_objects = Scanner.scan(@pack_path, @object_count)
+        raw_objects = Scanner.scan(@pack_path, @object_count, @fs)
 
         pending = Array(RawObject).new
 
@@ -122,11 +124,19 @@ module Git
       end
 
       # Appends external base objects to the pack file and updates sha1_map with their offsets.
-      # Rewrites the trailing 20-byte SHA-1 to cover all bytes including the new objects.
+      # Updates the object count in the header and rewrites the trailing 20-byte SHA-1
+      # to cover all bytes including the new objects.
       private def complete_thin_pack! : Nil
         pack_size = @fs.size(@pack_path)
         # The trailing SHA-1 of the original pack occupies the last 20 bytes.
         body_end = pack_size - 20
+
+        count = Bytes.new(4)
+        IO::ByteFormat::BigEndian.encode((@object_count + @external_bases.size).to_u32, count)
+        @fs.open(@pack_path, "r+b") do |file|
+          file.seek(COUNT_OFFSET)
+          file.write(count)
+        end
 
         # Compute SHA-1 over the pack body (everything except the old trailing SHA-1).
         digest = Digest::SHA1.new

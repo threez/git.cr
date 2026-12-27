@@ -42,23 +42,36 @@ module Git
           path = fs.join(change.path)
           case change.kind
           when Change::Kind::Deleted
-            if fs.exists?(path)
+            if fs.symlink?(path)
+              fs.delete(path)
+            elsif fs.exists?(path)
               fs.file?(path) ? fs.delete(path) : fs.rm_rf(path)
             end
             try_rmdir_parents(path, fs.root, fs)
           when Change::Kind::Added, Change::Kind::Modified
-            next if change.mode == 0o160000_u32
-            fs.mkdir_p(File.dirname(path))
-            oid = change.oid.not_nil! # ameba:disable Lint/NotNil
-            result = source[oid]
-            raise Error.new("Blob #{oid.to_hex} not found") unless result
-            fs.delete(path) if fs.symlink?(path)
-            fs.write(path, result[1])
-            fs.chmod(path, change.mode & 0o111_u32 != 0 ? 0o755 : 0o644)
-            written << path
+            written << path if write_change(source, change, path, fs)
           end
         end
         resolve_lfs(written, lfs_client, fs) if lfs_client
+      end
+
+      # Writes one added or modified entry. Returns true if it is a regular file.
+      private def self.write_change(source : Object::BlobSource, change : Change, path : String, fs : FileSystem) : Bool
+        # A symlink left in place of a submodule would redirect its checkout.
+        fs.delete(path) if fs.symlink?(path)
+        return false if change.mode == 0o160000_u32
+        fs.mkdir_p(File.dirname(path))
+        oid = change.oid.not_nil! # ameba:disable Lint/NotNil
+        result = source[oid]
+        raise Error.new("Blob #{oid.to_hex} not found") unless result
+        if change.mode == 0o120000_u32
+          fs.delete(path) if fs.file?(path)
+          fs.symlink(String.new(result[1]), path)
+          return false
+        end
+        fs.write(path, result[1])
+        fs.chmod(path, change.mode & 0o111_u32 != 0 ? 0o755 : 0o644)
+        true
       end
 
       # Scans all files under *work_dir* for LFS pointer blobs and resolves them.
@@ -77,7 +90,7 @@ module Git
         dir = File.dirname(path)
         stop_prefix = stop_at.ends_with?(File::SEPARATOR_STRING) ? stop_at : stop_at + File::SEPARATOR_STRING
         while dir != stop_at && dir.starts_with?(stop_prefix)
-          break unless file_system.dir_empty?(dir)
+          break unless file_system.directory?(dir) && file_system.dir_empty?(dir)
           file_system.rmdir(dir)
           dir = File.dirname(dir)
         end

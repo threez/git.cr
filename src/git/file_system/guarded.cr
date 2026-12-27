@@ -39,7 +39,7 @@ module Git
       def initialize(root : String)
         @root = File.expand_path(root)
         @root_prefix = @root.ends_with?(File::SEPARATOR_STRING) ? @root : @root + File::SEPARATOR_STRING
-        @local = Local.new
+        @local = Local.new(@root)
       end
 
       def read(path : String) : String
@@ -146,7 +146,8 @@ module Git
           raise Error.new("Path escapes root #{@root.inspect}: #{path.inspect}")
         end
         check_parent_dirs!(expanded)
-        if follow && File.symlink?(expanded)
+        # The root itself is chosen by the caller and may be a symlink.
+        if follow && expanded != @root && File.symlink?(expanded)
           raise Error.new("Symlink at #{expanded.inspect}; refusing to access through it")
         end
         expanded

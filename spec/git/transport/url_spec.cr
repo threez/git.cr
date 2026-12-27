@@ -54,7 +54,45 @@ describe Git::Transport::RemoteURL do
     end
   end
 
+  describe ".resolve_relative" do
+    it "keeps scheme, host, user and port so the result can be parsed again" do
+      {
+        "https://example.com/org/repo.git"        => "https://example.com/org/sub.git",
+        "http://localhost:8080/org/repo.git"      => "http://localhost:8080/org/sub.git",
+        "ssh://git@example.com:2222/org/repo.git" => "ssh://git@example.com:2222/org/sub.git",
+        "git@example.com:org/repo.git"            => "ssh://git@example.com/org/sub.git",
+        "file:///srv/my%20repos/repo.git"         => "file:///srv/my%20repos/sub.git",
+      }.each do |parent, expected|
+        resolved = Git::Transport::RemoteURL.resolve_relative("../sub.git", Git.remote(parent))
+        resolved.original.should eq(expected)
+        Git.remote(resolved.original).path.should eq(resolved.path)
+      end
+    end
+  end
+
+  describe "percent-encoding" do
+    it "decodes file:// and ssh:// paths, which name real files" do
+      Git.remote("file:///srv/my%20repos/a.git").path.should eq("/srv/my repos/a.git")
+      Git.remote("ssh://host/srv/my%20repos/a.git").path.should eq("/srv/my repos/a.git")
+    end
+
+    it "keeps http paths encoded, they are sent on the request line" do
+      Git.remote("https://host/my%20repos/a.git").path.should eq("/my%20repos/a.git")
+    end
+  end
+
   describe "#to_ssh_command" do
+    it "refuses a destination that ssh would parse as an option" do
+      [
+        "-oProxyCommand=touch pwned:repo.git",
+        "-oProxyCommand=touch@host:repo.git",
+        "ssh://-oProxyCommand=touch/repo.git",
+        "ssh://-oProxyCommand=touch@host/repo.git",
+      ].each do |raw|
+        expect_raises(Git::Error, /SSH destination/) { Git.remote(raw).to_ssh_command }
+      end
+    end
+
     it "builds basic SSH argv" do
       url = Git.remote("git@github.com:user/repo.git")
       argv = url.to_ssh_command

@@ -49,6 +49,7 @@ module Git
           @refs : Array(Repository::Ref),
           @caps : CapabilitySet,
         )
+          @fetched = false
         end
 
         def refs : Array(Repository::Ref)
@@ -63,6 +64,7 @@ module Git
           on_progress : ProgressCallback? = nil,
           &blk : IO, Array(Object::Id), Array(Object::Id) ->
         ) : Nil
+          @fetched = true
           body = V1.build_want_body(wants, @caps, haves, depth, shallows)
           @transport.request(body) do |io|
             pack_io, new_shallows, unshallowed = V1.parse_stateful_fetch_response(io, @caps, depth, shallows, on_progress)
@@ -71,6 +73,8 @@ module Git
         end
 
         def close : Nil
+          # The server waits for wants. A flush tells it that there are none.
+          @transport.request("0000".to_slice) { } unless @fetched
           @transport.close
         end
       end
@@ -162,7 +166,7 @@ module Git
         first = true
         packets.each do |data|
           ref, caps_raw = Repository::Ref.parse_advertisement_line(String.new(data))
-          refs << ref
+          refs << ref if Repository::Ref.valid_name?(ref.name)
           if first && (raw = caps_raw)
             caps = CapabilitySet.parse(raw)
             first = false

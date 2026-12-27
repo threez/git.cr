@@ -131,10 +131,12 @@ module Git
           clone_sub.call(resolved_url, sub_work_dir)
           effective_pin.call(sub_work_dir, pinned_oid.not_nil!) if pinned_oid # ameba:disable Lint/NotNil
         when Worktree::Change::Kind::Modified
-          if fs.directory?(sub_work_dir)
+          if fs.directory?(sub_work_dir) && !fs.dir_empty?(sub_work_dir)
             reset_sub.call(sub_work_dir)
-            effective_pin.call(sub_work_dir, pinned_oid.not_nil!) if pinned_oid # ameba:disable Lint/NotNil
+          else
+            clone_sub.call(resolved_url, sub_work_dir)
           end
+          effective_pin.call(sub_work_dir, pinned_oid.not_nil!) if pinned_oid # ameba:disable Lint/NotNil
         end
       end
     end

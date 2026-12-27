@@ -38,6 +38,23 @@ describe Git::Object::Store do
     end
   end
 
+  it "reads packs through the file system of the repository" do
+    data = "in memory\n".to_slice
+    oid = Git::Pack::Delta.git_sha1(Git::Pack::ObjectType::Blob, data)
+    disk = spec_tmp("store-memory") + ".pack"
+    fs = Git.memory_fs("/repo")
+    begin
+      write_spec_pack(disk, [{oid, Git::Pack::ObjectType::Blob, data}])
+      fs.write("/repo/objects/pack/a.pack", File.read(disk))
+    ensure
+      File.delete?(disk)
+    end
+    object = Git::Pack::ResolvedObject.new(oid, Git::Pack::ObjectType::Blob, data, 0_u32, 12_i64)
+    Git::Pack::IndexWriter.write_for_pack([object], "/repo/objects/pack/a.pack", fs)
+
+    Git::Object::Store.new(Git::Repository.new(fs)).includes?(oid).should be_true
+  end
+
   describe "#includes?" do
     it "returns true for a known object" do
       data = "test\n".to_slice

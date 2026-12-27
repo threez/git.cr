@@ -41,7 +41,11 @@ module Git
       result_size, n = read_size_varint(delta, pos)
       pos += n
 
-      result = IO::Memory.new(result_size)
+      unless 0 <= result_size <= Int32::MAX
+        raise Pack::FileError.new("Delta declares invalid result size: #{result_size}")
+      end
+      # The declared size is not trusted for the allocation, the buffer grows if needed.
+      result = IO::Memory.new(Math.min(result_size, base.size.to_i64 + delta.size))
 
       while pos < delta.size
         cmd = delta[pos].to_u32
@@ -76,7 +80,7 @@ module Git
           end
           len = 0x10000_u32 if len == 0 # git encodes "copy entire base" as len=0 meaning 64KB
 
-          raise Pack::FileError.new("Delta COPY out of bounds: offset=#{offset} len=#{len} base_size=#{base.size}") if offset + len > base.size
+          raise Pack::FileError.new("Delta COPY out of bounds: offset=#{offset} len=#{len} base_size=#{base.size}") if offset.to_u64 + len > base.size
 
           result.write(base[offset.to_i32, len.to_i32])
         else
@@ -95,6 +99,8 @@ module Git
         raise Pack::FileError.new("Delta result size mismatch: expected #{result_size}, got #{actual}")
       end
       result.to_slice
+    rescue ex : IndexError
+      raise Pack::FileError.new("Truncated delta", cause: ex)
     end
 
     # Computes the git object SHA1 for an uncompressed object.
