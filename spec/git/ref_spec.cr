@@ -3,7 +3,7 @@ require "../spec_helper"
 describe Git::Repository::Ref do
   describe ".valid_name?" do
     it "accepts HEAD and well-formed names below refs/" do
-      %w(HEAD refs/heads/main refs/heads/feature/a-b refs/tags/v1.0 refs/heads/ü).each do |name|
+      %w[HEAD refs/heads/main refs/heads/feature/a-b refs/tags/v1.0 refs/heads/ü].each do |name|
         Git::Repository::Ref.valid_name?(name).should be_true, name
       end
     end

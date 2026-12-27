@@ -141,7 +141,7 @@ describe "Git::Client regressions", tags: "integration" do
     commit_all(src, "one")
     Git.clone("file://#{src}", clone)
 
-    %w(gone moved was_link was_file).each { |name| File.delete(File.join(src, name)) }
+    %w[gone moved was_link was_file].each { |name| File.delete(File.join(src, name)) }
     File.symlink("run.sh", File.join(src, "moved"))
     File.symlink("run.sh", File.join(src, "added"))
     File.symlink("run.sh", File.join(src, "was_file"))
@@ -151,7 +151,7 @@ describe "Git::Client regressions", tags: "integration" do
     Git.pull(clone)
 
     File.symlink?(File.join(clone, "gone")).should be_false
-    %w(moved added was_file).each { |name| File.readlink(File.join(clone, name)).should eq("run.sh") }
+    %w[moved added was_file].each { |name| File.readlink(File.join(clone, name)).should eq("run.sh") }
     File.symlink?(File.join(clone, "was_link")).should be_false
     File.read(File.join(clone, "was_link")).should eq("y\n")
     File::Info.executable?(File.join(clone, "run.sh")).should be_true
@@ -206,7 +206,7 @@ describe "Git::Client regressions", tags: "integration" do
     parent = File.join(root, "parent")
     clone = File.join(root, "clone")
     init_source(sub)
-    oids = %w(one two three).map do |version|
+    oids = %w[one two three].map do |version|
       File.write(File.join(sub, "version"), version)
       commit_all(sub, version)
     end

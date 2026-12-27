@@ -49,24 +49,29 @@ module Git
             end
             try_rmdir_parents(path, fs.root, fs)
           when Change::Kind::Added, Change::Kind::Modified
-            # A symlink left in place of a submodule would redirect its checkout.
-            fs.delete(path) if fs.symlink?(path)
-            next if change.mode == 0o160000_u32
-            fs.mkdir_p(File.dirname(path))
-            oid = change.oid.not_nil! # ameba:disable Lint/NotNil
-            result = source[oid]
-            raise Error.new("Blob #{oid.to_hex} not found") unless result
-            if change.mode == 0o120000_u32
-              fs.delete(path) if fs.file?(path)
-              fs.symlink(String.new(result[1]), path)
-              next
-            end
-            fs.write(path, result[1])
-            fs.chmod(path, change.mode & 0o111_u32 != 0 ? 0o755 : 0o644)
-            written << path
+            written << path if write_change(source, change, path, fs)
           end
         end
         resolve_lfs(written, lfs_client, fs) if lfs_client
+      end
+
+      # Writes one added or modified entry. Returns true if it is a regular file.
+      private def self.write_change(source : Object::BlobSource, change : Change, path : String, fs : FileSystem) : Bool
+        # A symlink left in place of a submodule would redirect its checkout.
+        fs.delete(path) if fs.symlink?(path)
+        return false if change.mode == 0o160000_u32
+        fs.mkdir_p(File.dirname(path))
+        oid = change.oid.not_nil! # ameba:disable Lint/NotNil
+        result = source[oid]
+        raise Error.new("Blob #{oid.to_hex} not found") unless result
+        if change.mode == 0o120000_u32
+          fs.delete(path) if fs.file?(path)
+          fs.symlink(String.new(result[1]), path)
+          return false
+        end
+        fs.write(path, result[1])
+        fs.chmod(path, change.mode & 0o111_u32 != 0 ? 0o755 : 0o644)
+        true
       end
 
       # Scans all files under *work_dir* for LFS pointer blobs and resolves them.
