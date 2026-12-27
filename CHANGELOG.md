@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   updated; it failed with `Repository is in detached HEAD state`. Submodules that
   were skipped by the clone are cloned when they change.
 - `pull` no longer stores an empty pack each time there is nothing to pull.
+- Malformed packs and deltas raise `Pack::FileError` instead of `IndexError`,
+  `OverflowError` or `ArgumentError`, and no longer make the client allocate
+  memory for the object count or size they claim.
+- Thin packs that were completed with their base objects have the right object
+  count in the header, so `git` can read them.
+- Progress messages and LFS pointer candidates that are not valid UTF-8 no
+  longer abort the clone.
 
 ### Security
 
@@ -53,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Credentials are only sent to submodules on the same server as the parent
   repository. They were sent to any URL listed in `.gitmodules`. Submodules on
   another host that need credentials must now be cloned separately.
+- Downloaded LFS objects are checked against the SHA-256 in their pointer file.
 
 ## [0.1.2] - 2026-10-11
 
